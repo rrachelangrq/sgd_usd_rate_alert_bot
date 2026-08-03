@@ -5,6 +5,7 @@ import json
 import os
 import threading
 import time
+from datetime import datetime
 
 app = Flask(__name__)
 
@@ -57,37 +58,37 @@ def send_telegram_message(message):
         return False
 
 def get_sgd_usd_rate():
-    """Fetch rate from multiple APIs with fallback"""
+    """Fetch the latest SGD/USD exchange rate from the official MAS data API."""
+    dataset_id = "d_046ff8d521a218d9178178cfbfc45c2c"
+    url = f"https://data.gov.sg/api/action/datastore_search?resource_id={dataset_id}&limit=1&sort=date desc"
     
-    apis = [
-        {
-            "url": "https://api.exchangerate.host/latest?base=SGD&symbols=USD",
-            "parser": lambda data: data["rates"]["USD"]
-        },
-        {
-            "url": "https://v6.exchangerate-api.com/v6/latest/SGD",
-            "parser": lambda data: data["conversion_rates"]["USD"]
-        },
-        {
-            "url": "https://api.frankfurter.app/latest?from=SGD&to=USD",
-            "parser": lambda data: data["rates"]["USD"]
-        }
-    ]
-    
-    for api in apis:
-        try:
-            print(f"🌐 Trying: {api['url']}")
-            response = requests.get(api["url"], timeout=10)
-            data = response.json()
-            rate = api["parser"](data)
-            if rate:
-                print(f"✅ Got rate: {rate} from {api['url']}")
-                return rate
-        except Exception as e:
-            print(f"❌ API failed: {e}")
-            continue
-    
-    return None
+    try:
+        response = requests.get(url, timeout=10)
+        response.raise_for_status()  # Raise an error for bad status codes
+        data = response.json()
+        
+        if data.get('success'):
+            # The latest record is the first item in the 'records' list
+            latest_record = data['result']['records'][0]
+            rate = latest_record['exchange_rate_usd']
+            date = latest_record['date']
+            print(f"✅ MAS Rate: 1 USD = {rate} SGD (as of {date})")
+            # Note: The API returns rate as SGD per 1 USD.
+            # For your bot, you might want USD per 1 SGD.
+            return 1 / rate if rate else None
+        else:
+            print(f"❌ API returned an error: {data}")
+            return None
+            
+    except requests.exceptions.Timeout:
+        print("❌ Request timed out")
+        return None
+    except requests.exceptions.ConnectionError:
+        print("❌ Connection error")
+        return None
+    except Exception as e:
+        print(f"❌ An error occurred: {e}")
+        return None
 
 def process_command(text, config):
     """Process Telegram commands"""
