@@ -57,16 +57,37 @@ def send_telegram_message(message):
         return False
 
 def get_sgd_usd_rate():
-    try:
-        url = "https://v6.exchangerate-api.com/v6/latest/SGD"
-        response = requests.get(url, timeout=10)
-        data = response.json()
-        if data.get("result") == "success":
-            return data["conversion_rates"]["USD"]
-        return None
-    except Exception as e:
-        print(f"Error fetching rate: {e}")
-        return None
+    """Fetch rate from multiple APIs with fallback"""
+    
+    apis = [
+        {
+            "url": "https://api.exchangerate.host/latest?base=SGD&symbols=USD",
+            "parser": lambda data: data["rates"]["USD"]
+        },
+        {
+            "url": "https://v6.exchangerate-api.com/v6/latest/SGD",
+            "parser": lambda data: data["conversion_rates"]["USD"]
+        },
+        {
+            "url": "https://api.frankfurter.app/latest?from=SGD&to=USD",
+            "parser": lambda data: data["rates"]["USD"]
+        }
+    ]
+    
+    for api in apis:
+        try:
+            print(f"🌐 Trying: {api['url']}")
+            response = requests.get(api["url"], timeout=10)
+            data = response.json()
+            rate = api["parser"](data)
+            if rate:
+                print(f"✅ Got rate: {rate} from {api['url']}")
+                return rate
+        except Exception as e:
+            print(f"❌ API failed: {e}")
+            continue
+    
+    return None
 
 def process_command(text, config):
     """Process Telegram commands"""
