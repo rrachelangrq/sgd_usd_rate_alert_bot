@@ -21,7 +21,7 @@ CONFIG_FILE = "bot_config.json"
 
 # Default config
 DEFAULT_CONFIG = {
-    "target_rate": 1.35,
+    "target_rate": 0.78,
     "alert_enabled": True,
     "last_alert_time": 0
 }
