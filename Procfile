@@ -1,1 +1,1 @@
-web: python3 alert_bot.py
+worker: python3 alert_bot.py

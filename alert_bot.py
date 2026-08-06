@@ -1,21 +1,17 @@
-from flask import Flask, request, jsonify
 from dotenv import load_dotenv
 import requests
 import json
 import os
 import threading
 import time
-from datetime import datetime
-
-app = Flask(__name__)
+from telegram.ext import Updater, CommandHandler
 
 # ====== CONFIGURATION ======
-load_dotenv()  # Reads from .env file
+load_dotenv()
 
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
 CHAT_ID = os.getenv("CHAT_ID")
 
-# Validate they're set
 if not TELEGRAM_TOKEN or not CHAT_ID:
     raise ValueError("Missing TELEGRAM_TOKEN or CHAT_ID in .env file!")
 
@@ -58,34 +54,25 @@ def send_telegram_message(message):
         return False
 
 def get_sgd_usd_rate():
-    """Fetch the latest SGD/USD exchange rate from the official MAS data API."""
+    """Fetch the latest SGD/USD exchange rate"""
     dataset_id = "d_046ff8d521a218d9178178cfbfc45c2c"
     url = f"https://data.gov.sg/api/action/datastore_search?resource_id={dataset_id}&limit=1&sort=date desc"
     
     try:
         response = requests.get(url, timeout=10)
-        response.raise_for_status()  # Raise an error for bad status codes
+        response.raise_for_status()
         data = response.json()
         
         if data.get('success'):
-            # The latest record is the first item in the 'records' list
             latest_record = data['result']['records'][0]
             rate = latest_record['exchange_rate_usd']
             date = latest_record['date']
             print(f"✅ MAS Rate: 1 USD = {rate} SGD (as of {date})")
-            # Note: The API returns rate as SGD per 1 USD.
-            # For your bot, you might want USD per 1 SGD.
             return 1 / rate if rate else None
         else:
             print(f"❌ API returned an error: {data}")
             return None
             
-    except requests.exceptions.Timeout:
-        print("❌ Request timed out")
-        return None
-    except requests.exceptions.ConnectionError:
-        print("❌ Connection error")
-        return None
     except Exception as e:
         print(f"❌ An error occurred: {e}")
         return None
@@ -115,8 +102,8 @@ def process_command(text, config):
             target = config["target_rate"]
             diff = rate - target
             status = "🔴 <b>OPTIMAL!</b>" if rate < target else "🟢 Normal"
-            return f"""📊 <b>Current SGD/USD</b>: {rate}
-🎯 <b>Your target</b>: {target}
+            return f"""📊 <b>Current SGD/USD</b>: {rate:.4f}
+🎯 <b>Your target</b>: {target:.4f}
 📉 <b>Difference</b>: {diff:+.4f}
 Status: {status}"""
         return "❌ Could not fetch rate"
@@ -155,53 +142,42 @@ Status: {status}"""
 
 <b>Example:</b> /set 1.35"""
     
-    return None  # Not a command
+    return None
 
-@app.route('/webhook', methods=['POST', 'GET'])
-def webhook():
-    """Receive updates from Telegram"""
-    
-    # Handle GET request (for testing)
-    if request.method == 'GET':
-        return "Webhook is running! ✅", 200
-    
-    # Handle POST request (from Telegram)
-    try:
-        # Get the JSON data
-        update = request.get_json()
-        
-        # Log the update (helps debugging)
-        print(f"Received update: {update}")
-        
-        if not update:
-            print("No JSON data received")
-            return "No data", 400
-        
-        # Process the message
-        if "message" in update and "text" in update["message"]:
-            chat_id = str(update["message"]["chat"]["id"])
-            
-            # Only respond to your chat ID
-            if chat_id != CHAT_ID:
-                print(f"Ignoring message from {chat_id}")
-                return "Unauthorized", 403
-            
-            # Process command
-            text = update["message"]["text"]
-            config = load_config()
-            response = process_command(text, config)
-            
-            if response:
-                send_telegram_message(response)
-                print(f"✅ Command processed: {text}")
-        
-        # Always return 200 OK to Telegram
-        return "OK", 200
-        
-    except Exception as e:
-        print(f"❌ Webhook error: {e}")
-        # Always return 200 to Telegram, even on error
-        return "OK", 200
+# ====== TELEGRAM COMMAND HANDLERS ======
+def help_command(update, context):
+    config = load_config()
+    response = process_command("/help", config)
+    update.message.reply_text(response, parse_mode='HTML')
+
+def set_command(update, context):
+    if context.args:
+        command = f"/set {context.args[0]}"
+    else:
+        command = "/set"
+    config = load_config()
+    response = process_command(command, config)
+    update.message.reply_text(response, parse_mode='HTML')
+
+def rate_command(update, context):
+    config = load_config()
+    response = process_command("/rate", config)
+    update.message.reply_text(response, parse_mode='HTML')
+
+def status_command(update, context):
+    config = load_config()
+    response = process_command("/status", config)
+    update.message.reply_text(response, parse_mode='HTML')
+
+def pause_command(update, context):
+    config = load_config()
+    response = process_command("/pause", config)
+    update.message.reply_text(response, parse_mode='HTML')
+
+def resume_command(update, context):
+    config = load_config()
+    response = process_command("/resume", config)
+    update.message.reply_text(response, parse_mode='HTML')
 
 def check_rate_continuously():
     """Background thread to check exchange rate"""
@@ -216,15 +192,15 @@ def check_rate_continuously():
                 rate = get_sgd_usd_rate()
                 
                 if rate is not None:
-                    print(f"Current rate: {rate} (target: {config['target_rate']})")
+                    print(f"Current rate: {rate:.4f} (target: {config['target_rate']:.4f})")
                     
                     if rate < config["target_rate"]:
                         current_time = time.time()
                         if current_time - config["last_alert_time"] > alert_cooldown:
                             message = f"""🚨 <b>OPTIMAL RATE ALERT!</b> 🚨
 
-🇸🇬 1 SGD = 🇺🇸 {rate} USD
-🎯 Your target: {config['target_rate']} USD
+🇸🇬 1 SGD = 🇺🇸 {rate:.4f} USD
+🎯 Your target: {config['target_rate']:.4f} USD
 📉 <b>This is a good time to convert!</b>
 
 Send /rate to check again"""
@@ -238,15 +214,30 @@ Send /rate to check again"""
         
         time.sleep(CHECK_INTERVAL)
 
+# ====== MAIN ======
 if __name__ == "__main__":
-    print("🚀 Webhook Bot Starting...")
+    print("🚀 Bot Starting...")
     
     # Start rate checker in background
     thread = threading.Thread(target=check_rate_continuously, daemon=True)
     thread.start()
     
     # Send startup message
-    send_telegram_message("✅ Bot is running with webhooks! Send /help for commands.")
+    send_telegram_message("✅ Bot is starting up! Send /help for commands.")
     
-    # Start Flask server
-    app.run(host="0.0.0.0", port=5001, debug=False)
+    # Set up the bot with command handlers
+    updater = Updater(token=TELEGRAM_TOKEN, use_context=True)
+    dispatcher = updater.dispatcher
+    
+    dispatcher.add_handler(CommandHandler("help", help_command))
+    dispatcher.add_handler(CommandHandler("start", help_command))
+    dispatcher.add_handler(CommandHandler("set", set_command))
+    dispatcher.add_handler(CommandHandler("rate", rate_command))
+    dispatcher.add_handler(CommandHandler("status", status_command))
+    dispatcher.add_handler(CommandHandler("pause", pause_command))
+    dispatcher.add_handler(CommandHandler("resume", resume_command))
+    
+    # Start polling (this blocks - it keeps the bot running)
+    print("🤖 Starting polling...")
+    updater.start_polling()
+    updater.idle()  # This blocks until you stop the bot
