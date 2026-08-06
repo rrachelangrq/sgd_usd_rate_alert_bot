@@ -55,27 +55,18 @@ def send_telegram_message(message):
 
 def get_sgd_usd_rate():
     """Fetch the latest SGD/USD exchange rate"""
-    dataset_id = "d_046ff8d521a218d9178178cfbfc45c2c"
-    url = f"https://data.gov.sg/api/action/datastore_search?resource_id={dataset_id}&limit=1&sort=date desc"
-    
     try:
+        url = "https://api.frankfurter.app/latest?from=SGD&to=USD"
         response = requests.get(url, timeout=10)
         response.raise_for_status()
         data = response.json()
         
-        if data.get('success'):
-            latest_record = data['result']['records'][0]
-            rate = latest_record['exchange_rate_usd']
-            date = latest_record['date']
-            print(f"✅ MAS Rate: 1 USD = {rate} SGD (as of {date})")
-            return 1 / rate if rate else None
-        else:
-            print(f"❌ API returned an error: {data}")
-            return None
-            
+        if 'rates' in data and 'USD' in data['rates']:
+            rate = data['rates']['USD']
+            print(f"✅ 1 SGD = {rate} USD")
+            return rate
     except Exception as e:
-        print(f"❌ An error occurred: {e}")
-        return None
+        print(f"Frankfurter API error: {e}")
 
 def process_command(text, config):
     """Process Telegram commands"""
