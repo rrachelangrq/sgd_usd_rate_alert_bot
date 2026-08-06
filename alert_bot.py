@@ -160,19 +160,19 @@ Status: {status}"""
     elif text in ["/help", "/start"]:
         return """🤖 <b>Available Commands:</b>
 
-<code>/set 0.78</code> - Set target rate
-<code>/rate</code> - Check current rate
-<code>/status</code> - Check bot status
+/set 0.78 - Set target rate
+/rate - Check current rate
+/status - Check bot status
 
 <u><b>Alert Mode Commands:</b></u>
-<code>/alertabove</code> - Alert when rate is ABOVE target (for USD→SGD)
-<code>/alertbelow</code> - Alert when rate is BELOW target (for SGD→USD)
-<code>/alertstatus</code> - Check current alert mode
+/alertabove - Alert when rate is ABOVE target (for USD→SGD)
+/alertbelow - Alert when rate is BELOW target (for SGD→USD)
+/alertstatus - Check current alert mode
 
 <u><b>Control Commands:</b></u>
-<code>/pause</code> - Pause alerts
-<code>/resume</code> - Resume alerts
-<code>/help</code> - Show this menu
+/pause - Pause alerts
+/resume - Resume alerts
+/help - Show this menu
 
 <b>Examples:</b>
 • /set 0.78 then /alertbelow → Alert when SGD/USD drops below 0.78 (convert SGD→USD)
