@@ -23,7 +23,8 @@ CONFIG_FILE = "bot_config.json"
 DEFAULT_CONFIG = {
     "target_rate": 0.78,
     "alert_enabled": True,
-    "last_alert_time": 0
+    "last_alert_time": 0,
+    "alert_condition": "below"  # "below" or "above"
 }
 
 def load_config():
@@ -67,6 +68,7 @@ def get_sgd_usd_rate():
             return rate
     except Exception as e:
         print(f"Frankfurter API error: {e}")
+        return None
 
 def process_command(text, config):
     """Process Telegram commands"""
@@ -84,26 +86,60 @@ def process_command(text, config):
                 else:
                     return "❌ Please enter a rate between 0.5 and 2.0"
             except ValueError:
-                return "❌ Invalid format. Use: <code>/set 1.33</code>"
-        return "❌ Use: <code>/set 1.33</code>"
+                return "❌ Invalid format. Use: <code>/set 0.78</code>"
+        return "❌ Use: <code>/set 0.78</code>"
+    
+    elif text == "/alertabove":
+        config["alert_condition"] = "above"
+        save_config(config)
+        return f"✅ Alerts will trigger when rate is <b>ABOVE</b> {config['target_rate']} (for USD→SGD conversions)"
+    
+    elif text == "/alertbelow":
+        config["alert_condition"] = "below"
+        save_config(config)
+        return f"✅ Alerts will trigger when rate is <b>BELOW</b> {config['target_rate']} (for SGD→USD conversions)"
+    
+    elif text == "/alertstatus":
+        condition = config["alert_condition"]
+        condition_emoji = "📈" if condition == "above" else "📉"
+        condition_text = "ABOVE" if condition == "above" else "BELOW"
+        return f"""{condition_emoji} <b>Alert Mode</b>: {condition_text} {config['target_rate']}
+
+<b>Use Cases:</b>
+• <b>ABOVE</b> → Alert when rate is HIGH (for USD→SGD conversions)
+• <b>BELOW</b> → Alert when rate is LOW (for SGD→USD conversions)"""
     
     elif text == "/rate":
         rate = get_sgd_usd_rate()
         if rate:
             target = config["target_rate"]
             diff = rate - target
-            status = "🔴 <b>OPTIMAL!</b>" if rate < target else "🟢 Normal"
+            condition = config["alert_condition"]
+            
+            # Determine status based on alert condition
+            if condition == "below":
+                status = "🔴 <b>OPTIMAL!</b>" if rate < target else "🟢 Normal"
+            else:  # above
+                status = "🔴 <b>OPTIMAL!</b>" if rate > target else "🟢 Normal"
+            
+            # Show which condition is active
+            condition_text = "BELOW" if condition == "below" else "ABOVE"
+            
             return f"""📊 <b>Current SGD/USD</b>: {rate:.4f}
 🎯 <b>Your target</b>: {target:.4f}
 📉 <b>Difference</b>: {diff:+.4f}
+🔔 <b>Alert when</b>: {condition_text} target
 Status: {status}"""
         return "❌ Could not fetch rate"
     
     elif text == "/status":
         status = "🟢 ACTIVE" if config["alert_enabled"] else "🔴 PAUSED"
+        condition = config["alert_condition"]
+        condition_text = "ABOVE" if condition == "above" else "BELOW"
         return f"""🤖 <b>Bot Status</b>
 {status}
 🎯 Target: {config['target_rate']}
+🔔 Alert when: {condition_text} target
 ⏰ Checking every {CHECK_INTERVAL}s"""
     
     elif text == "/pause":
@@ -124,14 +160,23 @@ Status: {status}"""
     elif text in ["/help", "/start"]:
         return """🤖 <b>Available Commands:</b>
 
-<code>/set 1.33</code> - Set target rate
+<code>/set 0.78</code> - Set target rate
 <code>/rate</code> - Check current rate
 <code>/status</code> - Check bot status
+
+<u><b>Alert Mode Commands:</b></u>
+<code>/alertabove</code> - Alert when rate is ABOVE target (for USD→SGD)
+<code>/alertbelow</code> - Alert when rate is BELOW target (for SGD→USD)
+<code>/alertstatus</code> - Check current alert mode
+
+<u><b>Control Commands:</b></u>
 <code>/pause</code> - Pause alerts
 <code>/resume</code> - Resume alerts
 <code>/help</code> - Show this menu
 
-<b>Example:</b> /set 1.35"""
+<b>Examples:</b>
+• /set 0.78 then /alertbelow → Alert when SGD/USD drops below 0.78 (convert SGD→USD)
+• /set 0.78 then /alertabove → Alert when SGD/USD rises above 0.78 (convert USD→SGD)"""
     
     return None
 
@@ -170,6 +215,21 @@ def resume_command(update, context):
     response = process_command("/resume", config)
     update.message.reply_text(response, parse_mode='HTML')
 
+def alertabove_command(update, context):
+    config = load_config()
+    response = process_command("/alertabove", config)
+    update.message.reply_text(response, parse_mode='HTML')
+
+def alertbelow_command(update, context):
+    config = load_config()
+    response = process_command("/alertbelow", config)
+    update.message.reply_text(response, parse_mode='HTML')
+
+def alertstatus_command(update, context):
+    config = load_config()
+    response = process_command("/alertstatus", config)
+    update.message.reply_text(response, parse_mode='HTML')
+
 def check_rate_continuously():
     """Background thread to check exchange rate"""
     print("🔄 Rate checker thread started")
@@ -183,22 +243,42 @@ def check_rate_continuously():
                 rate = get_sgd_usd_rate()
                 
                 if rate is not None:
-                    print(f"Current rate: {rate:.4f} (target: {config['target_rate']:.4f})")
+                    target = config["target_rate"]
+                    condition = config["alert_condition"]
                     
-                    if rate < config["target_rate"]:
+                    print(f"Current rate: {rate:.4f} (target: {target:.4f}, condition: {condition})")
+                    
+                    # Check if alert should trigger based on condition
+                    should_alert = False
+                    if condition == "below" and rate < target:
+                        should_alert = True
+                        alert_reason = f"Rate is BELOW target ({rate:.4f} < {target:.4f})"
+                    elif condition == "above" and rate > target:
+                        should_alert = True
+                        alert_reason = f"Rate is ABOVE target ({rate:.4f} > {target:.4f})"
+                    
+                    if should_alert:
                         current_time = time.time()
                         if current_time - config["last_alert_time"] > alert_cooldown:
-                            message = f"""🚨 <b>OPTIMAL RATE ALERT!</b> 🚨
+                            # Determine which conversion is optimal
+                            if condition == "below":
+                                conversion_advice = "🇸🇬 SGD → 🇺🇸 USD (convert now!)"
+                            else:
+                                conversion_advice = "🇺🇸 USD → 🇸🇬 SGD (convert now!)"
+                            
+                            message = f"""🚨 <b>RATE ALERT!</b> 🚨
 
 🇸🇬 1 SGD = 🇺🇸 {rate:.4f} USD
-🎯 Your target: {config['target_rate']:.4f} USD
-📉 <b>This is a good time to convert!</b>
+🎯 Target: {target:.4f} USD
+📊 Condition: {condition.upper()}
+
+💡 <b>{conversion_advice}</b>
 
 Send /rate to check again"""
                             send_telegram_message(message)
                             config["last_alert_time"] = current_time
                             save_config(config)
-                            print("🔔 ALERT SENT!")
+                            print(f"🔔 ALERT SENT! {alert_reason}")
         
         except Exception as e:
             print(f"Error in rate checker: {e}")
@@ -227,6 +307,9 @@ if __name__ == "__main__":
     dispatcher.add_handler(CommandHandler("status", status_command))
     dispatcher.add_handler(CommandHandler("pause", pause_command))
     dispatcher.add_handler(CommandHandler("resume", resume_command))
+    dispatcher.add_handler(CommandHandler("alertabove", alertabove_command))
+    dispatcher.add_handler(CommandHandler("alertbelow", alertbelow_command))
+    dispatcher.add_handler(CommandHandler("alertstatus", alertstatus_command))
     
     # Start polling (this blocks - it keeps the bot running)
     print("🤖 Starting polling...")
